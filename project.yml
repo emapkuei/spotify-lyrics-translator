@@ -1,0 +1,108 @@
+name: LyricsTranslator
+options:
+  bundleIdPrefix: com.example
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+
+# iOS 26 is the first release with CarPlay widgets + Live Activities on the
+# CarPlay Dashboard, so it is the deployment target. The app runs unchanged
+# on iOS 27 (the target device). Raising this to 27.0 would only drop
+# iOS 26 devices without unlocking anything this app needs.
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    # Change APP_GROUP_ID and the bundle IDs below to your own unique values
+    # before building (see README). Keep them identical everywhere.
+    APP_GROUP_ID: group.com.yuyuan.lyricstranslator.x7k2p9.shared
+    CODE_SIGN_STYLE: Automatic
+
+targets:
+  LyricsTranslator:
+    type: application
+    platform: iOS
+    sources:
+      - App
+      - Shared
+    dependencies:
+      - target: LyricsTranslatorWidgets
+        embed: true
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: 歌詞翻譯
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        CFBundleURLTypes:
+          - CFBundleURLName: com.yuyuan.lyricstranslator.x7k2p9
+            CFBundleURLSchemes:
+              - lyricstranslator
+        NSSupportsLiveActivities: true
+        NSSupportsLiveActivitiesFrequentUpdates: true
+        UIBackgroundModes:
+          - audio
+        AppGroupID: $(APP_GROUP_ID)
+        SpotifyRedirectURI: lyricstranslator://callback
+    entitlements:
+      path: App/LyricsTranslator.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.yuyuan.lyricstranslator.x7k2p9.shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.yuyuan.lyricstranslator.x7k2p9
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        INFOPLIST_FILE: App/Info.plist
+
+  LyricsTranslatorWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Widgets
+      - Shared
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: 歌詞翻譯小工具
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        AppGroupID: $(APP_GROUP_ID)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Widgets/LyricsTranslatorWidgets.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.yuyuan.lyricstranslator.x7k2p9.shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.yuyuan.lyricstranslator.x7k2p9.widgets
+        INFOPLIST_FILE: Widgets/Info.plist
+        SKIP_INSTALL: true
+
+  LyricsTranslatorTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - Tests
+      - Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.yuyuan.lyricstranslator.x7k2p9.tests
+        GENERATE_INFOPLIST_FILE: true
+
+schemes:
+  LyricsTranslator:
+    build:
+      targets:
+        LyricsTranslator: all
+        LyricsTranslatorTests: [test]
+    test:
+      targets:
+        - LyricsTranslatorTests

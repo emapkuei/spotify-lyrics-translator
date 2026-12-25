@@ -1,0 +1,81 @@
+name: Build iOS (unsigned IPA)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    # macOS runner = borrowed cloud Mac with Xcode. No Mac needed locally.
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: |
+          ls /Applications | grep -i xcode || true
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build for iPhone (unsigned compile check)
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project LyricsTranslator.xcodeproj \
+            -scheme LyricsTranslator \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            | tee build.log
+
+      - name: Compile unit tests (build only, no simulator run)
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing \
+            -project LyricsTranslator.xcodeproj \
+            -scheme LyricsTranslator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build-tests \
+            CODE_SIGNING_ALLOWED=NO \
+            | tee -a build.log
+
+      - name: Package unsigned IPA for sideload re-signing
+        run: |
+          APP_PATH="build/Build/Products/Release-iphoneos/LyricsTranslator.app"
+          test -d "$APP_PATH"
+          echo "Embedded extensions:"
+          ls "$APP_PATH/PlugIns" || echo "WARNING: no PlugIns folder"
+          rm -rf Payload LyricsTranslator-unsigned.ipa
+          mkdir Payload
+          cp -R "$APP_PATH" Payload/
+          zip -qry LyricsTranslator-unsigned.ipa Payload
+          ls -lh LyricsTranslator-unsigned.ipa
+          unzip -l LyricsTranslator-unsigned.ipa | head -40
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LyricsTranslator-unsigned-ipa
+          path: LyricsTranslator-unsigned.ipa
+          retention-days: 14
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          retention-days: 14
