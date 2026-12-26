@@ -194,3 +194,110 @@ final class SpotifyLinkParserTests: XCTestCase {
             "https://open.spotify.com/album/4cOdK2wGLETKBW3PvgPWqT"))
     }
 }
+
+final class RecognitionTests: XCTestCase {
+    func testRecognizedSongMakeTrimsAndValidates() {
+        let song = RecognizedSong.make(title: "  Song A ", artist: " Singer ",
+                                       offset: 42.5)
+        XCTAssertEqual(song?.title, "Song A")
+        XCTAssertEqual(song?.artist, "Singer")
+        XCTAssertEqual(song?.offset, 42.5)
+        XCTAssertNil(RecognizedSong.make(title: "   ", artist: "Singer"))
+        XCTAssertNil(RecognizedSong.make(title: nil, artist: "Singer"))
+        XCTAssertNil(RecognizedSong.make(title: "Song", artist: nil,
+                                         offset: -3)?.offset)
+    }
+
+    func testRecognitionURLParsing() {
+        let url = URL(string:
+            "lyricstranslator://recognize?title=Song%20A&artist=Singer&offset=83.5")!
+        let song = RecognitionURLParser.parse(url)
+        XCTAssertEqual(song?.title, "Song A")
+        XCTAssertEqual(song?.artist, "Singer")
+        XCTAssertEqual(song?.offset, 83.5)
+    }
+
+    func testRecognitionURLWithoutOffsetAndArtist() {
+        let url = URL(string: "lyricstranslator://recognize?title=Song")!
+        let song = RecognitionURLParser.parse(url)
+        XCTAssertEqual(song?.title, "Song")
+        XCTAssertEqual(song?.artist, "")
+        XCTAssertNil(song?.offset)
+    }
+
+    func testRecognitionURLRejectsCallbackAndGarbage() {
+        XCTAssertNil(RecognitionURLParser.parse(
+            URL(string: "lyricstranslator://callback?code=abc")!))
+        XCTAssertNil(RecognitionURLParser.parse(
+            URL(string: "https://example.com/recognize?title=Song")!))
+        XCTAssertNil(RecognitionURLParser.parse(
+            URL(string: "lyricstranslator://recognize?artist=Singer")!))
+    }
+
+    func testOffsetCorrectionAddsElapsedAndClamps() {
+        XCTAssertEqual(
+            RecognitionOffset.corrected(baseOffset: 80,
+                                        elapsedSinceRecognition: 3.5,
+                                        duration: 240),
+            83.5, accuracy: 0.001)
+        XCTAssertEqual(
+            RecognitionOffset.corrected(baseOffset: nil,
+                                        elapsedSinceRecognition: 2),
+            2, accuracy: 0.001)
+        XCTAssertEqual(
+            RecognitionOffset.corrected(baseOffset: 238,
+                                        elapsedSinceRecognition: 10,
+                                        duration: 240),
+            240, accuracy: 0.001)
+        XCTAssertEqual(
+            RecognitionOffset.corrected(baseOffset: 10,
+                                        elapsedSinceRecognition: -5),
+            10, accuracy: 0.001)
+    }
+
+    private func candidate(id: String, title: String, artist: String,
+                           duration: TimeInterval, synced: Bool,
+                           instrumental: Bool = false) -> LyricsCandidate {
+        LyricsCandidate(
+            id: id, trackName: title, artistName: artist, albumName: "",
+            duration: duration, instrumental: instrumental,
+            plainLyrics: synced ? nil : "plain",
+            syncedLines: synced
+                ? [LyricLine(time: 1, original: "line")] : [])
+    }
+
+    func testBestCandidatePrefersSyncedExactMatch() {
+        let candidates = [
+            candidate(id: "1", title: "Song A", artist: "Singer",
+                      duration: 240, synced: false),
+            candidate(id: "2", title: "Song A", artist: "Other",
+                      duration: 240, synced: true),
+            candidate(id: "3", title: "Song A", artist: "Singer",
+                      duration: 241, synced: true)
+        ]
+        let best = CandidateRanking.best(in: candidates, title: "Song A",
+                                         artist: "Singer", duration: 240)
+        XCTAssertEqual(best?.id, "3")
+    }
+
+    func testBestCandidateDurationClosenessAndInstrumentalPenalty() {
+        let candidates = [
+            candidate(id: "far", title: "Song", artist: "Singer",
+                      duration: 300, synced: true),
+            candidate(id: "near", title: "Song", artist: "Singer",
+                      duration: 242, synced: true),
+            candidate(id: "inst", title: "Song", artist: "Singer",
+                      duration: 240, synced: true, instrumental: true)
+        ]
+        let best = CandidateRanking.best(in: candidates, title: "Song",
+                                         artist: "Singer", duration: 240)
+        XCTAssertEqual(best?.id, "near")
+    }
+
+    func testMatchScorePartialTitle() {
+        XCTAssertEqual(CandidateRanking.matchScore("Song", "song"), 1)
+        XCTAssertEqual(
+            CandidateRanking.matchScore("Song - Single", "Song"), 0.5)
+        XCTAssertEqual(CandidateRanking.matchScore("Other", "Song"), 0)
+    }
+}

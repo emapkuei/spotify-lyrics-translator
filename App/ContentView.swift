@@ -19,6 +19,7 @@ struct ContentView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     modePicker
                     if settings.mode == .manual {
+                        recognitionCard
                         manualSearchCard
                         if !viewModel.manualCandidates.isEmpty {
                             candidateCard
@@ -69,6 +70,9 @@ struct ContentView: View {
         }
         // Apple Translation session host: must stay attached to a live view so
         // the system can prompt for language-pack downloads when needed.
+        .onOpenURL { url in
+            viewModel.handleIncomingURL(url)
+        }
         .translationTask(translator.configuration) { session in
             await translator.process(session: session)
         }
@@ -92,6 +96,63 @@ struct ContentView: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
+    }
+
+
+    // MARK: - Music recognition
+
+    private var recognitionCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("自動聽歌辨識（最方便）").font(.headline)
+            Text("音樂播放中按下面按鈕，App 會聽幾秒辨識歌名，自動找同步歌詞、選好版本並跳到目前進度開始同步。換歌再按一次就好，不用搜尋。")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            if viewModel.isRecognizing {
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text("正在聆聽辨識…")
+                    Spacer()
+                    Button("取消辨識", role: .destructive) {
+                        viewModel.cancelRecognition()
+                    }
+                    .buttonStyle(.bordered)
+                }
+            } else {
+                Button {
+                    viewModel.recognizeAndSync()
+                } label: {
+                    Label("聽歌辨識並自動同步", systemImage: "waveform")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+            }
+            if let status = viewModel.recognitionStatus {
+                Label(status, systemImage: "info.circle")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            Text("注意：免費簽署通常沒有 ShazamKit 目錄權限（需付費 Apple Developer Program），App 內辨識可能失敗。失敗時請用下面免費的捷徑備援，一樣自動搜尋並開始同步。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            DisclosureGroup("免費備援：iOS 捷徑設定（一次就好）") {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("1. 打開 iPhone 的「捷徑」App，點右上角 ＋ 新增捷徑，命名「歌詞辨識」。")
+                    Text("2. 點「加入動作」，搜尋並加入「辨識音樂」。")
+                    Text("3. 再加入「URL 編碼」：把輸入改成「辨識音樂」的「標題」；同樣再加一個「URL 編碼」，輸入改成「辨識音樂」的「藝人」。")
+                    Text("4. 加入「文字」，內容填：lyricstranslator://recognize?title=（插入第 3 步第一個 URL 編碼結果）&artist=（插入第二個 URL 編碼結果）")
+                    Text("5. 加入「開啟 URL」，輸入選上一步的「文字」。點完成。")
+                    Text("之後音樂播放中執行這個捷徑（可加到主畫面或控制中心），辨識完會自動打開本 App、找同步歌詞並開始同步。捷徑辨識不提供歌曲進度，同步會從開頭開始；對不準時點目前唱到的那一句歌詞跳過去，或用微調。")
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.top, 6)
+            }
+            .font(.subheadline)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(18)
+        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18))
     }
 
     // MARK: - Manual search

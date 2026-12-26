@@ -15,8 +15,8 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     TARGETED_DEVICE_FAMILY: "1"
-    MARKETING_VERSION: "0.1.0"
-    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "0.2.0"
+    CURRENT_PROJECT_VERSION: "2"
     # Change APP_GROUP_ID and the bundle IDs below to your own unique values
     # before building (see README). Keep them identical everywhere.
     APP_GROUP_ID: group.com.yuyuan.lyricstranslator.x7k2p9.shared
@@ -43,6 +43,7 @@ targets:
           - CFBundleURLName: com.yuyuan.lyricstranslator.x7k2p9
             CFBundleURLSchemes:
               - lyricstranslator
+        NSMicrophoneUsageDescription: 用麥克風聽正在播放的音樂，辨識歌名後自動找同步歌詞並開始同步。
         NSSupportsLiveActivities: true
         NSSupportsLiveActivitiesFrequentUpdates: true
         UIBackgroundModes:

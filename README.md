@@ -2,7 +2,7 @@
 
 顯示同步歌詞，英文／日文／韓文等外文歌詞下方多一行繁體中文翻譯；支援 iPhone 主畫面小工具、即時動態（Live Activity），以及 iOS 26 以上 CarPlay 的小工具／即時動態。
 
-**預設是免費的「手動同步模式」：不需要 Spotify Premium，也不需要建立 Spotify Developer App。** 你搜尋歌曲、選好同步歌詞，在 Spotify 播放的同時按「開始同步」，App 就用本機時鐘跟著換句。自動讀取 Spotify 播放狀態是進階選配（見文末），因為 Spotify 目前要求 Development Mode 的 Developer App 擁有者必須有 Premium。
+**預設是免費的「手動同步模式」：不需要 Spotify Premium，也不需要建立 Spotify Developer App。** 你搜尋歌曲、選好同步歌詞，在 Spotify 播放的同時按「開始同步」，App 就用本機時鐘跟著換句。0.2.0 新增「自動聽歌辨識」：按一個按鈕聽歌辨識，自動搜尋、自動選同步版並跳到目前進度開始同步；免費簽署若無法用 App 內辨識，可用 iOS 捷徑備援（見步驟 6.5）。自動讀取 Spotify 播放狀態是進階選配（見文末），因為 Spotify 目前要求 Development Mode 的 Developer App 擁有者必須有 Premium。
 
 - 目標裝置：iPhone（iOS 27 已驗證為目標環境；專案 deployment target 設 **iOS 26.0**，因為 CarPlay 小工具與 CarPlay 即時動態是 iOS 26 才加入的功能，iOS 27 可直接執行，iOS 26 也能用）
 - 你不需要 Mac，也不需要電腦來編譯：GitHub Actions 的 macOS runner 會借你一台雲端 Mac 編譯
@@ -46,6 +46,8 @@ SideStore 官方的安裝方式原本需要電腦先做一次配對（pairing）
 
 ## 功能與架構
 
+- **自動聽歌辨識（0.2.0 新增）**：手動模式上方「聽歌辨識並自動同步」按鈕用 ShazamKit（`SHManagedSession`）聽正在播放的音樂，取得歌名、歌手與辨識進度（`predictedCurrentMatchOffset`）後，自動搜尋 LRCLIB、自動選最佳同步版本、跳到辨識進度（加搜尋耗時校正）開始同步，寫入小工具／即時動態／CarPlay。**重要限制**：Shazam 目錄辨識需要付費 Apple Developer Program 為 App ID 啟用 ShazamKit App Service（沒有可自行加入的 entitlement 鍵）；免費 SideInstaller／SideStore 簽署很可能辨識失敗，App 會顯示說明並引導改用下方捷徑備援，不會閃退。
+- **捷徑備援（免費）**：App 支援 `lyricstranslator://recognize?title=...&artist=...&offset=秒數` 深連結（offset 選用）。iOS 捷徑用系統「辨識音樂」動作取得歌名／歌手，URL 編碼後開啟此連結，App 自動搜尋、選版並開始同步。捷徑辨識不提供歌曲進度，同步從開頭（或 offset）開始。
 - **手動同步模式（預設、免費）**：輸入歌名＋歌手（專輯／長度選用）或貼上 Spotify 歌曲連結，App 用 LRCLIB 搜尋候選歌詞，你選正確版本後按「開始同步」，本機時鐘（`ManualSyncClock`）推進歌詞；可暫停／繼續、倒退／快進 5 秒、±0.5 秒微調 offset、點任一句跳到該句。開始同步後同樣寫入小工具 timeline 與即時動態／CarPlay。
 - **Spotify 連結解析**：只用 Spotify 公開 oEmbed（`GET https://open.spotify.com/oembed?url=...`，不需登入／token／Developer App）取得歌名與封面。注意 oEmbed **不回傳歌手**，所以歌手要從 LRCLIB 候選確認或自己補上；解析失敗就退回手動輸入。不使用任何未公開 API。
 - **Spotify 自動模式（進階選配）**：Authorization Code + PKCE 登入（不需要 Client Secret），每 3 秒輪詢 `GET /v1/me/player/currently-playing`。需要 Developer App 且擁有者有 Premium，或被加入 allowlist。
@@ -118,6 +120,40 @@ App Group 格式：`group.` 開頭，例如 `group.com.你的名字.lyricstransl
 - 同步精度取決於你按「開始同步」的時機，通常差 0.5～1 秒，用微調即可修正。
 - 歌詞來自 LRCLIB 社群資料庫，冷門歌、現場版可能沒有同步歌詞或版本對不上。
 
+
+## 步驟 6.5：自動聽歌辨識（0.2.0，換歌不用搜尋）
+
+### 方法一：App 內辨識（先試這個）
+
+1. Spotify 播放音樂（音量調大、手機靠近喇叭；在車上請停好再操作）。
+2. 開「歌詞翻譯」，確認上方是「手動同步（免費）」，按 **聽歌辨識並自動同步**。
+3. 第一次會問麥克風權限，選允許。聆聽約幾秒後，App 會自動搜尋歌詞、選好同步版，並跳到辨識到的進度開始同步；小工具、即時動態、CarPlay 會跟著顯示。
+4. 換歌時再按一次辨識即可。對不準用「歌詞太早／太晚」微調，或點目前唱到的那一句。
+
+**若顯示「App 內辨識無法使用」**：這是預期內的免費簽署限制——Shazam 目錄辨識需要付費 Apple Developer Program（US$99／年）為 App ID 啟用 ShazamKit App Service，免費簽署沒有這個權限。請改用方法二，一樣自動。
+
+### 方法二：iOS 捷徑備援（免費，設定一次）
+
+全部在 iPhone 上操作，不需要電腦：
+
+1. 打開「捷徑」App，點右上角 **＋** 新增捷徑，命名「歌詞辨識」。
+2. 點「加入動作」，搜尋 **辨識音樂** 並加入。
+3. 加入「URL 編碼」動作：點它輸入欄，改選「辨識音樂」的 **標題**。
+4. 再加入一個「URL 編碼」動作：輸入改選「辨識音樂」的 **藝人**。
+5. 加入「文字」動作，內容填（括號處用鍵盤上方變數列插入對應的 URL 編碼結果）：
+   `lyricstranslator://recognize?title=（第一個 URL 編碼結果）&artist=（第二個 URL 編碼結果）`
+6. 加入「開啟 URL」動作，輸入選上一步的「文字」。點完成。
+7. （選用）長按這個捷徑 → 分享 → 加入主畫面，之後一按就執行；也可以加到控制中心。
+
+使用：音樂播放中執行「歌詞辨識」捷徑 → 系統辨識歌曲 → 自動打開「歌詞翻譯」、找同步歌詞、選好版本並開始同步。捷徑辨識不提供歌曲進度，所以同步從開頭開始；如果歌已經唱到一半，點 App 裡目前唱到的那一句歌詞跳過去即可（或用倒退／快進、微調）。
+
+## 更新到新版（已安裝舊版的人）
+
+1. 在 Working Copy 裡更新有變動的檔案（或重新匯入新版 zip 覆蓋），commit 後 push 到 GitHub `main`。
+2. 等 GitHub Actions **Build iOS (unsigned IPA)** 跑完綠色勾勾，下載 artifact **LyricsTranslator-unsigned-ipa**，在「檔案」App 解壓得到新的 `.ipa`。
+3. 連上 Wi-Fi、開啟 Loopback（WireGuard），用 SideInstaller → 安裝 → 自定義 .ipa → 導入新的 IPA **覆蓋安裝**；問保留 app extensions 選保留。
+4. **不要刪除舊 App**（刪掉資料就沒了；覆蓋安裝會保留資料與設定）。免費簽署仍是 7 天續簽一次。
+
 ## 步驟 7：加入小工具與 CarPlay
 
 - **主畫面小工具**：長按主畫面 → ＋ → 搜尋「歌詞翻譯」→ 選小或中尺寸加入。
@@ -131,6 +167,10 @@ App Group 格式：`group.` 開頭，例如 `group.com.你的名字.lyricstransl
 
 | 症狀 | 可能原因與處理 |
 |---|---|
+| App 內辨識顯示「無法使用」 | 免費簽署沒有 ShazamKit 目錄權限（需付費 Developer Program 啟用 App Service）。改用步驟 6.5 方法二捷徑備援 |
+| 辨識不到／聽不清楚 | 音量調大、手機靠近喇叭、避開人聲干擾再試；現場版／翻唱可能辨識不到 |
+| 麥克風權限被拒絕 | 設定 → 歌詞翻譯 → 麥克風，開啟後再試 |
+| 捷徑同步從開頭跑 | 正常：捷徑辨識不提供進度。點目前唱到的那一句歌詞跳過去 |
 | 手動模式歌詞快／慢半拍 | 按「歌詞太晚 +0.5／歌詞太早 -0.5」微調；差很多就點目前唱到的那一句 |
 | 廣告後歌詞對不上 | 免費 Spotify 廣告期間本機時鐘還在走：廣告時按「暫停同步」，或廣告後點歌詞句修正 |
 | 貼連結解析不出歌手 | 正常：公開 oEmbed 只給歌名與封面。從候選清單選正確歌手，或自己補上歌手再搜 |
@@ -164,6 +204,6 @@ App Group 格式：`group.` 開頭，例如 `group.com.你的名字.lyricstransl
 ## 開發者備註
 
 - 專案由 XcodeGen `project.yml` 產生，主 App＋Widget Extension＋單元測試三個 target；`Shared/` 同時編入 App 與小工具。
-- 單元測試在 `Tests/`（LRC parser、同步索引、語言偵測、snapshot 內插、手動時鐘 offset／seek、Spotify 連結解析）。雲端 workflow 只做未簽署編譯與 IPA 打包，不跑模擬器測試；有 Mac 時可用 Xcode 跑測試。
+- 單元測試在 `Tests/`（LRC parser、同步索引、語言偵測、snapshot 內插、手動時鐘 offset／seek、Spotify 連結解析、辨識結果／URL 解析、offset 校正、自動選版排序）。雲端 workflow 只做未簽署編譯與 IPA 打包，不跑模擬器測試；有 Mac 時可用 Xcode 跑測試。
 - Apple Translation 在模擬器不可用，翻譯功能需真機驗證。
 - 本專案未在真機／真車驗證；第一次安裝若遇到編譯或簽署錯誤，把錯誤訊息（不要含密碼／token）貼回來即可協助修正。

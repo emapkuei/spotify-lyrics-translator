@@ -6,20 +6,6 @@ struct LyricsResult {
     var instrumental: Bool
 }
 
-/// One LRCLIB search result the user can pick from in manual mode.
-struct LyricsCandidate: Identifiable, Equatable {
-    var id: String
-    var trackName: String
-    var artistName: String
-    var albumName: String
-    var duration: TimeInterval
-    var instrumental: Bool
-    var plainLyrics: String?
-    var syncedLines: [LyricLine]
-
-    var hasSyncedLyrics: Bool { !syncedLines.isEmpty }
-}
-
 enum LRCLIBError: LocalizedError {
     case notFound
     case http(Int)
@@ -72,10 +58,8 @@ struct LRCLIBClient {
         let records: [Record] = try await request(url: components.url!)
         let candidates = records.compactMap(Self.candidate(from:))
         guard !candidates.isEmpty else { throw LRCLIBError.notFound }
-        return candidates.sorted { lhs, rhs in
-            Self.score(lhs, title: title, artist: artist, duration: duration)
-                > Self.score(rhs, title: title, artist: artist, duration: duration)
-        }
+        return CandidateRanking.sorted(candidates, title: title,
+                                       artist: artist, duration: duration)
     }
 
     func fetchLyrics(for track: TrackInfo) async throws -> LyricsResult {
@@ -92,22 +76,6 @@ struct LRCLIBClient {
         return LyricsResult(syncedLines: best.syncedLines,
                             plainLyrics: best.plainLyrics,
                             instrumental: best.instrumental)
-    }
-
-    private static func score(_ candidate: LyricsCandidate,
-                              title: String,
-                              artist: String,
-                              duration: TimeInterval) -> Double {
-        var value = 0.0
-        if candidate.hasSyncedLyrics { value += 100 }
-        if candidate.instrumental { value -= 50 }
-        if candidate.trackName.caseInsensitiveCompare(title) == .orderedSame { value += 20 }
-        if !artist.isEmpty,
-           candidate.artistName.caseInsensitiveCompare(artist) == .orderedSame { value += 20 }
-        if duration > 0, candidate.duration > 0 {
-            value -= min(40, abs(candidate.duration - duration))
-        }
-        return value
     }
 
     private static func candidate(from record: Record) -> LyricsCandidate? {
@@ -148,7 +116,7 @@ struct LRCLIBClient {
 
     private func request<T: Decodable>(url: URL) async throws -> T {
         var request = URLRequest(url: url)
-        request.setValue("LyricsTranslator/0.1 (personal prototype)",
+        request.setValue("LyricsTranslator/0.2 (personal prototype)",
                          forHTTPHeaderField: "User-Agent")
         request.timeoutInterval = 15
         let (data, response) = try await URLSession.shared.data(for: request)

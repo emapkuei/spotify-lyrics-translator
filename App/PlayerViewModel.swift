@@ -21,10 +21,14 @@ final class PlayerViewModel: ObservableObject {
     @Published private(set) var manualCandidates: [LyricsCandidate] = []
     @Published private(set) var isSearchingManual = false
     @Published private(set) var manualClock = ManualSyncClock()
+    @Published private(set) var isRecognizing = false
+    @Published private(set) var recognitionStatus: String?
     @Published private(set) var hasManualTrack = false
     private var manualArtworkURL: String?
     private var manualSnapshot: LyricSnapshot?
     private var manualSearchTask: Task<Void, Never>?
+    private var recognitionTask: Task<Void, Never>?
+    private let recognizer = ShazamRecognizer()
 
     let settings: AppSettings
     let spotify: SpotifyClient
@@ -205,7 +209,8 @@ final class PlayerViewModel: ObservableObject {
         }
     }
 
-    func selectManualCandidate(_ candidate: LyricsCandidate) {
+    func selectManualCandidate(_ candidate: LyricsCandidate,
+                               autoStartAt: TimeInterval? = nil) {
         let track = TrackInfo(
             id: "manual-\(candidate.id)",
             title: candidate.trackName.isEmpty ? manualTitle : candidate.trackName,
@@ -218,6 +223,14 @@ final class PlayerViewModel: ObservableObject {
         currentTrackID = track.id
         hasManualTrack = true
         manualClock.reset(at: Date())
+        if let autoStartAt, !candidate.syncedLines.isEmpty {
+            // Recognition flow: jump to the recognized position and start
+            // the clock immediately; snapshot/widget/Live Activity follow
+            // through the usual publish path below.
+            manualClock.seek(toLyricTime: autoStartAt, at: Date(),
+                             duration: track.duration)
+            manualClock.start(at: Date())
+        }
         snapshot.track = track
         snapshot.lines = candidate.syncedLines
         plainLyrics = candidate.plainLyrics
@@ -228,15 +241,111 @@ final class PlayerViewModel: ObservableObject {
         } else {
             snapshot.statusMessage = nil
         }
-        statusMessage = candidate.syncedLines.isEmpty
-            ? snapshot.statusMessage
-            : "已選好歌詞。在 Spotify 按播放的同時，回到這裡按「開始同步」。"
+        if candidate.syncedLines.isEmpty {
+            statusMessage = snapshot.statusMessage
+        } else if autoStartAt != nil {
+            statusMessage = "已自動開始同步。對不準時用「歌詞太早／太晚」微調，或點任一句歌詞跳過去。"
+        } else {
+            statusMessage = "已選好歌詞。在 Spotify 按播放的同時，回到這裡按「開始同步」。"
+        }
         syncSnapshotFromManualClock()
         publish(forceWidgetReload: true)
         guard !candidate.syncedLines.isEmpty else { return }
         lyricsTask?.cancel()
         let lines = candidate.syncedLines
         lyricsTask = Task { await translate(lines: lines, for: track) }
+    }
+
+
+    // MARK: - Music recognition (ShazamKit + Shortcuts fallback)
+
+    /// In-app listening recognition. With free personal-team signing the
+    /// Shazam catalog is expected to refuse (paid Developer Program App
+    /// Service required); the error message points to the Shortcuts
+    /// fallback, which lands in `handleIncomingURL`.
+    func recognizeAndSync() {
+        guard !isRecognizing else { return }
+        if settings.mode != .manual { setMode(.manual) }
+        isRecognizing = true
+        recognitionStatus = "正在聆聽…把手機靠近喇叭，音樂音量調大一點。"
+        recognitionTask?.cancel()
+        recognitionTask = Task {
+            defer { isRecognizing = false }
+            do {
+                let (song, receivedAt) = try await recognizer.recognize()
+                recognitionStatus = "辨識到「\(song.title)」\(song.artist.isEmpty ? "" : " — \(song.artist)")，正在找同步歌詞…"
+                await applyRecognized(song, receivedAt: receivedAt)
+            } catch {
+                recognitionStatus = error.localizedDescription
+            }
+        }
+    }
+
+    func cancelRecognition() {
+        recognizer.cancel()
+        recognitionTask?.cancel()
+        isRecognizing = false
+        recognitionStatus = "已取消辨識。"
+    }
+
+    /// Deep link from the iOS Shortcuts fallback:
+    /// lyricstranslator://recognize?title=...&artist=...&offset=...
+    /// The Spotify callback URL is handled by ASWebAuthenticationSession
+    /// and never reaches here; the parser also rejects it explicitly.
+    func handleIncomingURL(_ url: URL) {
+        guard let song = RecognitionURLParser.parse(url) else { return }
+        if settings.mode != .manual { setMode(.manual) }
+        let receivedAt = Date()
+        recognitionStatus = "捷徑辨識到「\(song.title)」\(song.artist.isEmpty ? "" : " — \(song.artist)")，正在找同步歌詞…"
+        manualSearchTask?.cancel()
+        manualSearchTask = Task {
+            isSearchingManual = true
+            defer { isSearchingManual = false }
+            await applyRecognized(song, receivedAt: receivedAt)
+        }
+    }
+
+    /// Shared tail of both recognition paths: fill the manual fields,
+    /// search LRCLIB, auto-select the best synced version and start the
+    /// clock at the recognized position (corrected for search time).
+    private func applyRecognized(_ song: RecognizedSong,
+                                 receivedAt: Date) async {
+        manualTitle = song.title
+        manualArtist = song.artist
+        manualAlbum = ""
+        manualDurationText = ""
+        if let artwork = song.artworkURL {
+            manualArtworkURL = artwork
+        }
+        do {
+            let candidates = try await lrclib.searchCandidates(
+                title: song.title, artist: song.artist,
+                album: "", duration: 0)
+            manualCandidates = candidates
+            guard let best = CandidateRanking.best(
+                in: candidates, title: song.title, artist: song.artist)
+            else {
+                recognitionStatus = "辨識到「\(song.title)」，但 LRCLIB 找不到歌詞。可以改歌名／歌手手動搜尋。"
+                return
+            }
+            // No offset (Shortcuts fallback): start at 0; the user taps
+            // the current line to jump. With an offset, correct for the
+            // time spent searching.
+            let startAt = song.offset.map {
+                RecognitionOffset.corrected(
+                    baseOffset: $0,
+                    elapsedSinceRecognition:
+                        Date().timeIntervalSince(receivedAt),
+                    duration: best.duration)
+            } ?? 0
+            selectManualCandidate(best, autoStartAt: startAt)
+            recognitionStatus = best.hasSyncedLyrics
+                ? "已自動選好同步版並開始同步（從 \(Int(startAt)) 秒處）。換歌時再按一次辨識即可。"
+                : "找到歌詞但沒有同步版，無法自動換句；可以從候選清單改選其他版本。"
+        } catch {
+            manualCandidates = []
+            recognitionStatus = "辨識到「\(song.title)」，但找歌詞失敗：\(error.localizedDescription) 歌名／歌手已填好，可以手動按「搜尋歌詞」再試。"
+        }
     }
 
     func toggleManualPlayback() {
