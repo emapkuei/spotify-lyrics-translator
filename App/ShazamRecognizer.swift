@@ -17,7 +17,7 @@ enum ShazamRecognitionError: LocalizedError {
         switch self {
         case .microphoneDenied:
             return "麥克風權限被拒絕。請到「設定 → 歌詞翻譯 → 麥克風」開啟後再試，或改用下方捷徑備援。"
-        case .noMatch(_):
+        case .noMatch:
             return "聽不清楚或辨識不到這首歌。把手機靠近喇叭、調大音量再試一次，或改用下方捷徑備援。"
         case .timedOut:
             return "辨識逾時。確認音樂正在播放、音量夠大，再試一次。"
@@ -60,10 +60,10 @@ final class ShazamRecognizer {
         self.session = session
         defer { self.session = nil }
 
-        let result: SHManagedSession.Result
+        let result: SHSession.Result
         do {
             result = try await withThrowingTaskGroup(
-                of: SHManagedSession.Result.self
+                of: SHSession.Result.self
             ) { group in
                 group.addTask { await session.result() }
                 group.addTask {
