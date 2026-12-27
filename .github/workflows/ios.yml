@@ -8,7 +8,7 @@ on:
 jobs:
   build:
     # macOS runner = borrowed cloud Mac with Xcode. No Mac needed locally.
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 40
     steps:
       - name: Check out
