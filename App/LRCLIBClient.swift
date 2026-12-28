@@ -57,9 +57,53 @@ struct LRCLIBClient {
         }
         let records: [Record] = try await request(url: components.url!)
         let candidates = records.compactMap(Self.candidate(from:))
-        guard !candidates.isEmpty else { throw LRCLIBError.notFound }
-        return CandidateRanking.sorted(candidates, title: title,
-                                       artist: artist, duration: duration)
+        if !candidates.isEmpty {
+            return CandidateRanking.sorted(candidates, title: title,
+                                           artist: artist, duration: duration)
+        }
+        // Fallback: recognition (Shazam) often returns a romanized title
+        // (e.g. "Eine Kleine") while LRCLIB stores the original title
+        // (アイネクライネ). Resolve the original track name via the public
+        // iTunes Search API, then search LRCLIB again with it.
+        if let resolved = await Self.resolveOriginalTitle(title: title, artist: artist),
+           resolved.title != title {
+            return try await searchCandidates(title: resolved.title,
+                                              artist: resolved.artist,
+                                              album: album, duration: duration)
+        }
+        throw LRCLIBError.notFound
+    }
+
+    private struct ITunesResponse: Decodable {
+        struct Item: Decodable {
+            var trackName: String?
+            var artistName: String?
+        }
+        var results: [Item]
+    }
+
+    private static func resolveOriginalTitle(title: String, artist: String)
+        async -> (title: String, artist: String)? {
+        for country in ["JP", "TW", "US"] {
+            var components = URLComponents(string: "https://itunes.apple.com/search")!
+            components.queryItems = [
+                URLQueryItem(name: "term", value: "\(title) \(artist)"),
+                URLQueryItem(name: "country", value: country),
+                URLQueryItem(name: "media", value: "music"),
+                URLQueryItem(name: "entity", value: "song"),
+                URLQueryItem(name: "limit", value: "5")
+            ]
+            guard let url = components.url,
+                  let (data, _) = try? await URLSession.shared.data(from: url),
+                  let decoded = try? JSONDecoder().decode(ITunesResponse.self, from: data)
+            else { continue }
+            if let hit = decoded.results.first(where: {
+                ($0.trackName?.isEmpty == false)
+            }), let name = hit.trackName {
+                return (name, hit.artistName ?? artist)
+            }
+        }
+        return nil
     }
 
     func fetchLyrics(for track: TrackInfo) async throws -> LyricsResult {

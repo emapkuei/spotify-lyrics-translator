@@ -46,6 +46,7 @@ enum RecognitionURLParser {
     static func parse(_ url: URL) -> RecognizedSong? {
         guard url.scheme?.lowercased() == "lyricstranslator",
               url.host?.lowercased() == "recognize"
+                || url.path.lowercased().contains("recognize")
         else { return nil }
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?
             .queryItems ?? []

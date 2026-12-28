@@ -293,7 +293,10 @@ final class PlayerViewModel: ObservableObject {
     /// The Spotify callback URL is handled by ASWebAuthenticationSession
     /// and never reaches here; the parser also rejects it explicitly.
     func handleIncomingURL(_ url: URL) {
-        guard let song = RecognitionURLParser.parse(url) else { return }
+        guard let song = RecognitionURLParser.parse(url) else {
+            recognitionStatus = "收到連結但無法解析：\(url.absoluteString)"
+            return
+        }
         if settings.mode != .manual { setMode(.manual) }
         let receivedAt = Date()
         recognitionStatus = "捷徑辨識到「\(song.title)」\(song.artist.isEmpty ? "" : " — \(song.artist)")，正在找同步歌詞…"
