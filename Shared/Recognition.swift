@@ -55,9 +55,13 @@ enum RecognitionURLParser {
         }
         let offsetText = value("offset") ?? value("progress")
         let offset = offsetText.flatMap { Double($0) }
+        // Path form: lyricstranslator://recognize/<title>/<artist>
+        let segments = url.pathComponents.filter { $0 != "/" && !$0.isEmpty }
+        let pathTitle = segments.count > 0 ? segments[0].removingPercentEncoding : nil
+        let pathArtist = segments.count > 1 ? segments[1].removingPercentEncoding : nil
         return RecognizedSong.make(
-            title: value("title"),
-            artist: value("artist"),
+            title: value("title") ?? pathTitle,
+            artist: value("artist") ?? pathArtist,
             offset: offset)
     }
 }
