@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import UIKit
 import WidgetKit
 
 @MainActor
@@ -293,7 +294,12 @@ final class PlayerViewModel: ObservableObject {
     /// The Spotify callback URL is handled by ASWebAuthenticationSession
     /// and never reaches here; the parser also rejects it explicitly.
     func handleIncomingURL(_ url: URL) {
-        guard let song = RecognitionURLParser.parse(url) else {
+        // Shortcuts sometimes opens the URL before its variables are
+        // filled, so fall back to the clipboard copy of the full link.
+        let clipboardSong = UIPasteboard.general.string
+            .flatMap { URL(string: $0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+            .flatMap { RecognitionURLParser.parse($0) }
+        guard let song = RecognitionURLParser.parse(url) ?? clipboardSong else {
             recognitionStatus = "收到連結但無法解析：\(url.absoluteString)"
             return
         }
