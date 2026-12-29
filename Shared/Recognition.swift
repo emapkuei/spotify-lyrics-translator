@@ -16,11 +16,24 @@ struct RecognizedSong: Equatable {
                      artist: String?,
                      offset: TimeInterval? = nil,
                      artworkURL: String? = nil) -> RecognizedSong? {
-        let cleanTitle = (title ?? "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        // Shortcuts may percent-encode twice (once for the variable,
+        // once for the clipboard link), leaving "%E3%82%AB…" in the
+        // fields. Decode until stable so display and search see the
+        // real title/artist.
+        func decoded(_ text: String?) -> String {
+            var value = (text ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            for _ in 0..<3 {
+                guard value.contains("%"),
+                      let next = value.removingPercentEncoding,
+                      next != value else { break }
+                value = next.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            return value
+        }
+        let cleanTitle = decoded(title)
         guard !cleanTitle.isEmpty else { return nil }
-        let cleanArtist = (artist ?? "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanArtist = decoded(artist)
         var cleanOffset: TimeInterval?
         if let offset, offset.isFinite, offset >= 0 {
             cleanOffset = offset
