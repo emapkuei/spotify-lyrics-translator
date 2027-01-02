@@ -419,6 +419,23 @@ struct ContentView: View {
                             .lineLimit(2)
                     }
                 }
+            } else if viewModel.snapshot.track != nil,
+                      let first = viewModel.snapshot.lines.first,
+                      viewModel.progress < first.time {
+                // Before the first timed line (intro). The old placeholder
+                // said "press start sync" even while the clock was already
+                // running, which looked like sync was broken.
+                Text("♪ 前奏中，第一句在 \(timeString(first.time)) 開始")
+                    .font(.title3.bold())
+                if let preview = viewModel.snapshot.lines.first(where: { !$0.original.isEmpty }) {
+                    Text("第一句：\(preview.original)")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+                Text("如果 Spotify 已經唱到後面了，往下滑點目前唱到的那一句，時間就會跳過去對齊。")
+                    .font(.footnote)
+                    .foregroundStyle(.tertiary)
             } else if viewModel.snapshot.track != nil {
                 Text(viewModel.snapshot.statusMessage
                      ?? (settings.mode == .manual

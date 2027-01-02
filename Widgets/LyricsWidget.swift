@@ -31,9 +31,21 @@ struct LyricsTimelineProvider: TimelineProvider {
             }
         }
 
-        let policy: TimelineReloadPolicy = snapshot.isPlaying
-            ? .atEnd
-            : .after(now.addingTimeInterval(15 * 60))
+        // 0.2.6: an empty/paused snapshot previously waited 15 minutes
+        // before the system asked again, so a widget that loaded before
+        // sync started could sit on the placeholder long after the app
+        // had saved real lyrics (the app also reloads timelines on
+        // publish, but CarPlay may not honour that promptly). Retry
+        // sooner while there is nothing to show.
+        let hasLyrics = snapshot.track != nil && !snapshot.lines.isEmpty
+        let policy: TimelineReloadPolicy
+        if snapshot.isPlaying {
+            policy = .atEnd
+        } else if hasLyrics {
+            policy = .after(now.addingTimeInterval(15 * 60))
+        } else {
+            policy = .after(now.addingTimeInterval(60))
+        }
         completion(Timeline(entries: entries, policy: policy))
     }
 }
@@ -84,6 +96,15 @@ struct LyricsWidgetView: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .lineLimit(4)
+                // 0.2.6 diagnostic, only in the empty state: how many
+                // shared-container candidates this extension can see and
+                // whether any snapshot is readable from here. Compare
+                // with the app-side numbers in Settings → CarPlay 診斷.
+                Text(SharedStore.compactDiagnostic)
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.7)
             }
             Spacer(minLength: 0)
         }

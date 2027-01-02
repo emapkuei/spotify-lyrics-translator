@@ -4,6 +4,7 @@ struct SettingsView: View {
     @ObservedObject var viewModel: PlayerViewModel
     @ObservedObject var settings: AppSettings
     @Environment(\.dismiss) private var dismiss
+    @State private var diagnosticRefresh = 0
 
     var body: some View {
         NavigationStack {
@@ -40,6 +41,32 @@ struct SettingsView: View {
                     Text("顯示")
                 } footer: {
                     Text("CarPlay 小工具會依歌詞時間軸自動換句，不需要背景保持更新。即時動態在 App 被系統暫停時可能停在上一句；開啟背景保持更新可改善，但會增加耗電。")
+                }
+
+                // 0.2.6: CarPlay diagnostic. Read-only flags/counts only —
+                // no group IDs, account data or song titles — so the whole
+                // section can be screenshotted and sent back as-is.
+                Section {
+                    ForEach(LiveActivityManager.diagnosticLines(), id: \.self) { line in
+                        Text(line)
+                            .font(.caption.monospaced())
+                            .textSelection(.enabled)
+                    }
+                    ForEach(SharedStore.diagnosticLines(), id: \.self) { line in
+                        Text(line)
+                            .font(.caption.monospaced())
+                            .textSelection(.enabled)
+                    }
+                    Text("lastSave: \(SharedStore.lastSaveDiagnostic)")
+                        .font(.caption.monospaced())
+                        .textSelection(.enabled)
+                    Button("重新整理診斷（\(diagnosticRefresh)）") {
+                        diagnosticRefresh += 1
+                    }
+                } header: {
+                    Text("CarPlay 診斷（0.2.6）")
+                } footer: {
+                    Text("播歌並開始同步後，回到這裡按「重新整理診斷」，把這一整段截圖傳回來即可。內容只有開關狀態和數量，沒有帳號或個人資料。")
                 }
 
                 Section {
